@@ -1,0 +1,16 @@
+{
+  "headers": {
+    "x-nextjs-stale-time": "300",
+    "x-nextjs-prerender": "1",
+    "x-next-cache-tags": "_N_T_/layout,_N_T_/room/layout,_N_T_/room/join/layout,_N_T_/room/join/page,_N_T_/room/join"
+  },
+  "segmentPaths": [
+    "/_tree",
+    "/_full",
+    "/room/join/__PAGE__",
+    "/room/join",
+    "/room",
+    "/_index",
+    "/_head"
+  ]
+}

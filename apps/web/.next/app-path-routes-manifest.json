@@ -1,0 +1,13 @@
+{
+  "/_global-error/page": "/_global-error",
+  "/_not-found/page": "/_not-found",
+  "/auth/callback/page": "/auth/callback",
+  "/battle/page": "/battle",
+  "/favicon.ico/route": "/favicon.ico",
+  "/page": "/",
+  "/result/page": "/result",
+  "/room/[code]/match/[matchId]/page": "/room/[code]/match/[matchId]",
+  "/room/[code]/page": "/room/[code]",
+  "/room/create/page": "/room/create",
+  "/room/join/page": "/room/join"
+}

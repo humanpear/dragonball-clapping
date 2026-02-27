@@ -1,0 +1,3 @@
+[00:00:03.161] Server  LOG     ✓ Ready in 2.2s
+[00:00:07.640] Server  WARN    ⚠ Cross origin request detected from 3000-firebase-dragonball-1772015868385.cluster-xpmcxs2fjnhg6xvn446ubtgpio.cloudworkstations.dev to /_next/* resource. In a future major version of Next.js, you will need to explicitly configure "allowedDevOrigins" in next.config to allow this.
+Read more: https://nextjs.org/docs/app/api-reference/config/next-config-js/allowedDevOrigins

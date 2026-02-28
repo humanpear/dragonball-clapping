@@ -48,9 +48,25 @@ const roomActions = [
 
 export default function Home() {
   const router = useRouter();
-  const { isLoggedIn, profile } = useGameStore();
+  const { isLoggedIn, profile, setAuth, setProfile } = useGameStore();
   const [quickStartError, setQuickStartError] = useState<string | null>(null);
   const [isQuickStarting, setIsQuickStarting] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [isAuthPending, setIsAuthPending] = useState(false);
+
+  const withAuthTimeout = async <T,>(promise: Promise<T>, ms = 8000): Promise<T> => {
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timeoutId = setTimeout(() => {
+        reject(new Error("인증 요청 시간 초과입니다. 잠시 후 다시 시도해주세요."));
+      }, ms);
+    });
+    try {
+      return await Promise.race([promise, timeoutPromise]);
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
+    }
+  };
 
   const handleQuickStart = async () => {
     if (!profile) {
@@ -66,6 +82,33 @@ export default function Home() {
       setQuickStartError(err instanceof Error ? err.message : "매칭 실패");
     } finally {
       setIsQuickStarting(false);
+    }
+  };
+
+  const handleSignIn = async () => {
+    setAuthError(null);
+    setIsAuthPending(true);
+    try {
+      await withAuthTimeout(signInWithGoogle(), 8000);
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : "로그인 실패");
+    } finally {
+      setIsAuthPending(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    setAuthError(null);
+    setIsAuthPending(true);
+    try {
+      await withAuthTimeout(signOutUser(), 8000);
+      setAuth(false);
+      setProfile(undefined);
+      router.refresh();
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : "로그아웃 실패");
+    } finally {
+      setIsAuthPending(false);
     }
   };
 
@@ -102,21 +145,26 @@ export default function Home() {
               </button>
               <button
                 className="button-primary rounded-full px-4 py-2 text-sm"
-                onClick={() => signOutUser()}
+                disabled={isAuthPending}
+                onClick={handleSignOut}
               >
-                로그아웃
+                {isAuthPending ? "처리 중..." : "로그아웃"}
               </button>
             </>
           ) : (
             <button
               className="button-primary rounded-full px-4 py-2 text-sm"
-              onClick={() => signInWithGoogle()}
+              disabled={isAuthPending}
+              onClick={handleSignIn}
             >
-              구글 로그인
+              {isAuthPending ? "처리 중..." : "구글 로그인"}
             </button>
           )}
         </div>
       </header>
+      {authError ? (
+        <p className="mt-3 text-sm text-[var(--ember)]">{authError}</p>
+      ) : null}
 
       <main className="mt-10 grid gap-8 lg:grid-cols-[1.1fr_0.9fr]">
         <section className="glow-card p-6 md:p-10 enter-rise">

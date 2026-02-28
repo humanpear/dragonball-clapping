@@ -14,6 +14,12 @@ const ensureNickname = (fallback: string) => {
   return input.trim().slice(0, 8) || fallback.slice(0, 8);
 };
 
+const isProfilesMissingError = (error: unknown) => {
+  if (!error || typeof error !== "object") return false;
+  const maybeCode = (error as { code?: string }).code;
+  return maybeCode === "PGRST205";
+};
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const { setAuth, setProfile } = useGameStore();
 
@@ -44,7 +50,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         .maybeSingle();
 
       if (selectError) {
-        console.error("profiles 조회 실패", selectError);
+        if (!isProfilesMissingError(selectError)) {
+          console.error("profiles 조회 실패", selectError);
+        }
         setProfile({
           uid: user.id,
           nickname: fallbackNickname,
@@ -94,7 +102,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
     };
 
-    supabase.auth.getSession().then(({ data }) => {
+    supabase.auth.getSession().then(({ data, error }) => {
+      if (error) {
+        setAuth(false);
+        setProfile(undefined);
+        return;
+      }
       handleSession(data.session?.user ?? null);
     });
 
@@ -119,12 +132,15 @@ export async function signInWithGoogle() {
     ? window.location.origin
     : (process.env.NEXT_PUBLIC_SITE_URL ?? "");
   const redirectTo = siteUrl ? `${siteUrl.replace(/\/$/, "")}/auth/callback` : undefined;
-  await supabase.auth.signInWithOAuth({
+  const { error } = await supabase.auth.signInWithOAuth({
     provider: "google",
     options: {
       redirectTo,
     },
   });
+  if (error) {
+    throw new Error(error.message);
+  }
 }
 
 export async function signOutUser() {
@@ -132,5 +148,10 @@ export async function signOutUser() {
     return;
   }
   const supabase = getSupabaseClient();
-  await supabase.auth.signOut();
+  const { error } = await supabase.auth.signOut({ scope: "local" });
+  if (error) {
+    throw new Error(error.message);
+  }
+  // Best effort: provider session도 서버에서 종료 시도(실패해도 로컬 로그아웃은 유지).
+  void supabase.auth.signOut({ scope: "global" });
 }

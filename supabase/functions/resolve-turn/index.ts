@@ -1,6 +1,8 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { resolveTurn, MAX_WINS } from "../_shared/resolve.ts";
 
+const TURN_GRACE_WINDOW_MS = Number(Deno.env.get("TURN_GRACE_WINDOW_MS") ?? "150");
+
 const getServiceClient = () => {
   const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -65,8 +67,10 @@ Deno.serve(async (req) => {
       return new Response("Not enough players", { status: 400 });
     }
 
+    const nowMs = Date.now();
+    const lockDeadlineMs = Number(turnRow.lock_at_ms) + TURN_GRACE_WINDOW_MS;
     const submissionCount = submissions?.length ?? 0;
-    if (submissionCount < 2 && Date.now() < turnRow.lock_at_ms) {
+    if (submissionCount < 2 && nowMs < lockDeadlineMs) {
       return new Response("Waiting for submissions", { status: 200 });
     }
 
@@ -129,7 +133,7 @@ Deno.serve(async (req) => {
       .update({
         status: "resolved",
         resolution,
-        updated_at_ms: Date.now(),
+        updated_at_ms: nowMs,
       })
       .eq("id", turnId);
 
@@ -138,9 +142,8 @@ Deno.serve(async (req) => {
         const timing = {
           beat_length_ms: Math.max(1000, 2000 - 50 * nextIndex),
         };
-      const nowMs = Date.now();
       const beatLengthMs = timing.beat_length_ms;
-      const nextTurnId = `turn-${nextIndex}`;
+      const nextTurnId = `${matchId}-turn-${nextIndex}`;
 
       await supabase.from("turns").insert({
         id: nextTurnId,
@@ -172,7 +175,7 @@ Deno.serve(async (req) => {
         .update({
           status: matchStatus,
           player_states: updatedPlayerStates,
-          updated_at_ms: Date.now(),
+          updated_at_ms: nowMs,
         })
         .eq("id", matchId);
 
@@ -196,6 +199,26 @@ Deno.serve(async (req) => {
           .from("profiles")
           .update({ stats_losses: (loserProfile?.stats_losses ?? 0) + 1 })
           .eq("id", resolution.loserId);
+
+        await supabase
+          .from("rooms")
+          .update({
+            status: "finished",
+            rematch: {
+              status: "idle",
+              requestedBy: null,
+              acceptedBy: [],
+              decidedAtMs: nowMs,
+            },
+            updated_at_ms: nowMs,
+          })
+          .eq("id", roomId);
+
+        await supabase
+          .from("room_presence")
+          .delete()
+          .eq("room_id", roomId)
+          .eq("match_id", matchId);
       }
     }
 

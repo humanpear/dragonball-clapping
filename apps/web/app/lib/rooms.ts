@@ -4,6 +4,7 @@ import type {
   ActionType,
   MatchDoc,
   PlayerState,
+  RematchState,
   Room,
   TurnDoc,
   TurnSubmissionDoc,
@@ -21,6 +22,7 @@ type RoomRow = {
   host_id: string;
   player_ids: string[] | null;
   current_match_id: string | null;
+  rematch: unknown;
   created_at_ms: number;
   updated_at_ms: number;
 };
@@ -55,6 +57,32 @@ const makeCode = () => {
   return String(Math.floor(Math.random() * max)).padStart(CODE_LENGTH, "0");
 };
 
+const parseRematchState = (value: unknown): RematchState | undefined => {
+  if (!value || typeof value !== "object") {
+    return undefined;
+  }
+  const rematch = value as Record<string, unknown>;
+  const acceptedBy = Array.isArray(rematch.acceptedBy)
+    ? rematch.acceptedBy.filter((item): item is string => typeof item === "string")
+    : [];
+  const status = rematch.status;
+  if (
+    status !== "idle" &&
+    status !== "pending" &&
+    status !== "accepted" &&
+    status !== "declined"
+  ) {
+    return undefined;
+  }
+
+  return {
+    status,
+    requestedBy: typeof rematch.requestedBy === "string" ? rematch.requestedBy : undefined,
+    acceptedBy,
+    decidedAtMs: typeof rematch.decidedAtMs === "number" ? rematch.decidedAtMs : undefined,
+  };
+};
+
 const toRoom = (row: RoomRow): Room => ({
   id: row.id,
   code: row.code,
@@ -62,6 +90,7 @@ const toRoom = (row: RoomRow): Room => ({
   hostId: row.host_id,
   playerIds: row.player_ids ?? [],
   currentMatchId: row.current_match_id ?? undefined,
+  rematch: parseRematchState(row.rematch),
   createdAtMs: row.created_at_ms,
   updatedAtMs: row.updated_at_ms,
 });
@@ -198,7 +227,7 @@ export async function createMatch(
   const matchId = `match-${Date.now()}`;
   const nowMs = Date.now();
   const timing = computeTurnTiming(0, nowMs, defaultTimingPolicy);
-  const turnId = "turn-0";
+  const turnId = `${matchId}-turn-0`;
 
   const matchPayload = {
     id: matchId,
@@ -381,4 +410,46 @@ export async function submitTurnAction(
   if (invokeError) {
     throw new Error(invokeError.message);
   }
+}
+
+type MatchControlResponse = {
+  ok: boolean;
+  status: string;
+  nextMatchId?: string;
+  winnerId?: string;
+  loserId?: string;
+};
+
+async function callMatchControl(
+  action: "forfeit" | "request_rematch",
+  roomId: string,
+  matchId: string
+): Promise<MatchControlResponse> {
+  if (!isSupabaseConfigured) {
+    throw new Error("Supabase 환경 변수가 설정되지 않았습니다.");
+  }
+  const supabase = getSupabaseClient();
+  const { data, error } = await supabase.functions.invoke("match-control", {
+    body: { action, roomId, matchId },
+  });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return (data ?? { ok: false, status: "unknown_error" }) as MatchControlResponse;
+}
+
+export async function forfeitMatch(
+  roomId: string,
+  matchId: string
+): Promise<MatchControlResponse> {
+  return callMatchControl("forfeit", roomId, matchId);
+}
+
+export async function requestRematch(
+  roomId: string,
+  matchId: string
+): Promise<MatchControlResponse> {
+  return callMatchControl("request_rematch", roomId, matchId);
 }

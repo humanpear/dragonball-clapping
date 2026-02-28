@@ -1,6 +1,8 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { resolveTurn, MAX_WINS } from "../_shared/resolve.ts";
 
+const TURN_GRACE_WINDOW_MS = Number(Deno.env.get("TURN_GRACE_WINDOW_MS") ?? "150");
+
 const getServiceClient = () => {
   const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -10,12 +12,13 @@ const getServiceClient = () => {
 Deno.serve(async (_req) => {
   const supabase = getServiceClient();
   const nowMs = Date.now();
+  const lockCutoffMs = nowMs - TURN_GRACE_WINDOW_MS;
 
   const { data: turns } = await supabase
     .from("turns")
     .select("*")
     .eq("status", "input_open")
-    .lte("lock_at_ms", nowMs)
+    .lte("lock_at_ms", lockCutoffMs)
     .limit(50);
 
   if (!turns || turns.length === 0) {
@@ -106,7 +109,7 @@ Deno.serve(async (_req) => {
     if (shouldStartNextTurn) {
       const nextIndex = matchRow.current_turn_index + 1;
       const beatLengthMs = Math.max(1000, 2000 - 50 * nextIndex);
-      const nextTurnId = `turn-${nextIndex}`;
+      const nextTurnId = `${matchRow.id}-turn-${nextIndex}`;
 
       await supabase.from("turns").insert({
         id: nextTurnId,
@@ -162,6 +165,26 @@ Deno.serve(async (_req) => {
           .from("profiles")
           .update({ stats_losses: (loserProfile?.stats_losses ?? 0) + 1 })
           .eq("id", resolution.loserId);
+
+        await supabase
+          .from("rooms")
+          .update({
+            status: "finished",
+            rematch: {
+              status: "idle",
+              requestedBy: null,
+              acceptedBy: [],
+              decidedAtMs: nowMs,
+            },
+            updated_at_ms: nowMs,
+          })
+          .eq("id", matchRow.room_id);
+
+        await supabase
+          .from("room_presence")
+          .delete()
+          .eq("room_id", matchRow.room_id)
+          .eq("match_id", matchRow.id);
       }
     }
 

@@ -94,7 +94,7 @@ export default function RoomDetailPage() {
           <div className="mt-6 flex items-center gap-3">
             <button
               className="button-primary rounded-full px-6 py-3 text-sm"
-              disabled={!room || room.status === "waiting" || isStarting}
+              disabled={!room || room.status !== "ready" || isStarting}
               onClick={handleStart}
             >
               {isStarting ? "매치 시작 중..." : "매치 시작"}
@@ -120,7 +120,7 @@ export default function RoomDetailPage() {
             <p className="mt-4 text-sm text-[var(--ember)]">{error}</p>
           ) : null}
           <p className="mt-4 text-xs text-[var(--muted)]">
-            실제 멀티플레이 판정/턴 동기화는 Milestone 7에서 연결됩니다.
+            리매치 상태: {room?.rematch?.status ?? "idle"}
           </p>
         </div>
       </main>

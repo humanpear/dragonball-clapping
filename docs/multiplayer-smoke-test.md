@@ -44,11 +44,15 @@
 1. A/B 각각 한 번씩 행동 제출
 2. 판정 텍스트/에너지/승수 반영 확인
 3. 연속 2~3턴 반복
+4. (지연 테스트) 한 플레이어는 Beat3 종료 직후 약 100ms 이내 제출
+5. (지연 테스트) 한 플레이어는 Beat3 종료 후 200ms 이상 뒤 제출
 
 기대 결과:
 - `submissions`에 플레이어별 1건 upsert
 - `turns.resolution` 채워짐
 - `matches.player_states`와 승수 업데이트
+- 100ms 이내 제출은 정상 반영(그레이스 윈도우)
+- 200ms 이후 제출은 해당 턴에서 timeout(`ki`) 처리
 
 ### 5) 종료/리매치
 1. 한 플레이어 3승까지 진행
@@ -87,4 +91,3 @@ from public.submissions
 order by submitted_at_ms desc
 limit 20;
 ```
-

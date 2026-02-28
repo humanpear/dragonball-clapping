@@ -5,6 +5,8 @@
 - `apps/web/app/lib/rooms.ts`
 - `supabase/functions/resolve-turn/index.ts`
 - `supabase/functions/sweep-timeouts/index.ts`
+- `supabase/functions/match-control/index.ts`
+- `supabase/functions/sweep-disconnects/index.ts`
 
 ## 상태 enum
 ### RoomStatus
@@ -32,11 +34,11 @@
 
 ## 실제 사용 상태 (MVP 현재)
 현재 코드에서 실제로 DB에 기록되는 상태는 아래와 같다.
-- Room: `waiting`, `ready`, `in_match`
+- Room: `waiting`, `ready`, `in_match`, `finished`
 - Match: `turn_input_open`, `round_result`, `match_result`
 - Turn: `input_open`, `resolved`
 
-`idle`, `finished`, `closed`, `preparing`, `turn_locked`, `resolving`, `rematch_waiting`, `locked`는 타입에는 있으나 현재 흐름에서 미사용이다.
+`idle`, `closed`, `preparing`, `turn_locked`, `resolving`, `rematch_waiting`, `locked`는 타입에는 있으나 현재 흐름에서 미사용이다.
 
 ## Room 전이
 1. `room_created`:
@@ -71,7 +73,7 @@
 3. `turn_resolve_attempt`:
 - 트리거: `resolve-turn` Edge Function 직접 호출 또는 `sweep-timeouts` 크론
 - 분기:
-- 제출 2개 미만 + `now < lock_at_ms`: 대기
+- 제출 2개 미만 + `now < lock_at_ms + TURN_GRACE_WINDOW_MS(기본 150ms)`: 대기
 - 그 외: 판정 진행
 
 4. `turn_resolved`:
@@ -83,14 +85,46 @@
 5. `next_turn_or_match_result`:
 - 분기 A: 승자의 `roundWins >= 3`
 - `matches.status = match_result`
+- `rooms.status = finished`
+- `rooms.rematch = { status: idle, acceptedBy: [] }`
 - `profiles.stats_wins/stats_losses` 업데이트
 - 분기 B: 그 외
 - `matches.status = turn_input_open` (중간에 `round_result` 계산 후 다음 턴 생성)
 - 라운드 승부가 난 경우 양 플레이어 에너지 0으로 리셋
 - `turns`에 다음 턴 row insert
 
+## 매치 제어 이벤트 (Milestone 8)
+1. `match_forfeit`:
+- 트리거: `match-control` with `{ action: forfeit }`
+- 결과:
+- `matches.status = match_result`
+- 포기한 플레이어 패배, 상대 승리 처리
+- `rooms.status = finished`
+- 승/패 통계 반영
+
+2. `rematch_requested`:
+- 트리거: `match-control` with `{ action: request_rematch }`
+- 조건: `matches.status = match_result`
+- 결과:
+- 1명 수락 시 `rooms.rematch.status = pending`
+- 2명 수락 시 새 `matches/turns` 생성 후 `rooms.current_match_id` 교체, `rooms.status = in_match`
+- 동시 요청은 DB RPC `request_rematch(...)` 트랜잭션으로 원자 처리
+
+## 연결 상태(중도이탈) 이벤트
+1. `presence_heartbeat`:
+- 트리거: 현재 프론트에서는 비활성화
+- DB: `room_presence(room_id, match_id, player_id, last_seen_at_ms)` (향후 정책 확정 시 사용)
+
+2. `disconnect_monitor`:
+- 트리거: `sweep-disconnects` 크론
+- 정책: 기본 15초(`DISCONNECT_TIMEOUT_MS`) 미수신 감지만 수행
+- 결과: 게임 상태/승패 변경 없음 (monitor-only)
+- TODO: 양쪽 동시 끊김 처리 규칙 확정 필요
+
 ## 판정 입력 정책
 - `turn.lock_at_ms` 전까지 미제출이면 서버에서 `ki`로 보정(`timeout`)
+- `turn.lock_at_ms + 150ms` 그레이스 윈도우 내 도착 입력은 유효
+- 그레이스 윈도우 이후에는 미제출 플레이어를 `ki(timeout)`으로 처리
 - 에너지 부족 액션 제출 시 `invalid_input` 처리
 - 동일 턴 재제출은 upsert로 마지막 값 반영
 
@@ -121,6 +155,4 @@
 - `resolution`, `error`
 
 ## TODO (미구현)
-- 리매치 상태 전이 (`rematch_waiting`)
-- 중도 이탈 즉시 패배 처리
 - `turn_locked`/`resolving` 세분 상태를 DB에 반영
